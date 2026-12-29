@@ -13,7 +13,7 @@ prebuilt macOS arm64 binaries of upstream on the
 
 ## How releases work
 
-[`.github/workflows/release.yml`](.github/workflows/release.yml) runs every day at
+[`.github/workflows/release.yml`](.github/workflows/release.yml) runs twice a week, on Monday and Thursday at
 03:00 UTC. You can also start it from the Actions tab: choose the `ci` branch.
 
 1. Checks out the latest `tsoding/tatr` `main`.

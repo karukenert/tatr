@@ -1,4 +1,4 @@
-# Polls upstream tsoding/tatr once a day. When upstream main has a commit that
+# Polls upstream tsoding/tatr twice a week. When upstream main has a commit that
 # has not been released yet, builds it on macOS arm64, runs the tests, tags that
 # upstream commit as vN (N = previous highest + 1) and publishes a GitHub release.
 #
@@ -9,7 +9,7 @@ name: Release upstream build
 
 on:
   schedule:
-    - cron: '0 3 * * *'
+    - cron: '0 3 * * 1,4'
   workflow_dispatch:
 
 permissions:
