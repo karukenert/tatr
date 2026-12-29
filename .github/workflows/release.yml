@@ -97,12 +97,27 @@ jobs:
           NAME: ${{ steps.package.outputs.name }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
           {
             echo "Build of upstream [\`$SHORT\`](https://github.com/$UPSTREAM_REPO/commit/$SHA) for macOS arm64."
             if [ -n "$PREV_SHA" ]; then
               echo
               echo "Upstream changes: https://github.com/$UPSTREAM_REPO/compare/$PREV_SHA...$SHA"
             fi
+            cat <<EOF
+
+          ## Install
+
+          \`\`\`sh
+          cd "\$(mktemp -d)" &&
+          curl -fsSLO $url/$NAME.tar.gz &&
+          curl -fsSLO $url/$NAME.tar.gz.sha256 &&
+          shasum -a 256 -c $NAME.tar.gz.sha256 &&
+          tar -xzf $NAME.tar.gz &&
+          sudo cp $NAME/tatr /usr/local/bin/ &&
+          tatr version
+          \`\`\`
+          EOF
           } > notes.md
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
