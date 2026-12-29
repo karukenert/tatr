@@ -1,6 +1,7 @@
 # Polls upstream tsoding/tatr twice a week. When upstream main has a commit that
-# has not been released yet, builds it on macOS arm64, runs the tests, tags that
-# upstream commit as vN (N = previous highest + 1) and publishes a GitHub release.
+# has not been released yet, runs the tests on Linux, cross-compiles a macOS
+# arm64 binary with zig cc, tags that upstream commit as vN (N = previous
+# highest + 1) and publishes a GitHub release.
 #
 # This file lives on the `ci` branch, which must be the repository's default
 # branch: GitHub only runs scheduled workflows from the default branch.
@@ -25,7 +26,7 @@ env:
 
 jobs:
   release:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout upstream
         uses: actions/checkout@v4
@@ -60,12 +61,31 @@ jobs:
           echo "tag=v$(( ${last_n:-0} + 1 ))" >> "$GITHUB_OUTPUT"
           echo "prev_sha=$last_sha" >> "$GITHUB_OUTPUT"
 
-      - name: Build and test
+      - name: Test (native Linux build)
         if: steps.plan.outputs.release == 'true'
         run: |
           cc -o nob nob.c
           ./nob -test
           ./build/tatr version
+
+      - name: Set up zig
+        if: steps.plan.outputs.release == 'true'
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Cross-compile for macOS arm64
+        if: steps.plan.outputs.release == 'true'
+        run: |
+          # nob always invokes `cc`, so shadow it with zig cc targeting macOS.
+          mkdir -p "$RUNNER_TEMP/xcc"
+          printf '#!/bin/sh\nexec zig cc -target aarch64-macos "$@"\n' > "$RUNNER_TEMP/xcc/cc"
+          chmod +x "$RUNNER_TEMP/xcc/cc"
+          rm -rf build
+          PATH="$RUNNER_TEMP/xcc:$PATH" ./nob
+          info=$(file build/tatr)
+          echo "$info"
+          [[ $info == *'Mach-O 64-bit arm64 executable'* ]]
 
       - name: Package
         if: steps.plan.outputs.release == 'true'

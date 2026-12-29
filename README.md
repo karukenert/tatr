@@ -18,18 +18,17 @@ prebuilt macOS arm64 binaries of upstream on the
 
 1. Checks out the latest `tsoding/tatr` `main`.
 2. If a `vN` tag already points at that commit, stops without doing anything.
-3. Builds with `cc -o nob nob.c && ./nob -test`. If the build or tests fail, no release is created.
+3. On a Linux runner, builds and tests natively with `cc -o nob nob.c && ./nob -test`,
+   then cross-compiles the macOS arm64 binary by running `./nob` with `cc` pointing at
+   `zig cc -target aarch64-macos`. If the build or tests fail, no release is created.
 4. Tags the upstream commit with the next number (`v1`, `v2`, …).
 5. Publishes a release containing `tatr-vN-macos-arm64.tar.gz` and its `.sha256` checksum.
 
 ## Installing
 
-1. Download the latest release and unpack it:
-   `tar -xzf tatr-vN-macos-arm64.tar.gz`
-2. Remove the macOS quarantine flag, because the binary isn't signed:
-   `xattr -d com.apple.quarantine tatr-vN-macos-arm64/tatr`
-3. Install it:
-   `sudo cp tatr-vN-macos-arm64/tatr /usr/local/bin/`
+Each release's notes end with an **Install** section: a command that downloads that
+release, checks it against its `.sha256` file and installs it to `/usr/local/bin`.
+Copy it into a terminal.
 
 ## License
 
