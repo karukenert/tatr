@@ -1,0 +1,112 @@
+# Polls upstream tsoding/tatr once a day. When upstream main has a commit that
+# has not been released yet, builds it on macOS arm64, runs the tests, tags that
+# upstream commit as vN (N = previous highest + 1) and publishes a GitHub release.
+#
+# This file lives on the `ci` branch, which must be the repository's default
+# branch: GitHub only runs scheduled workflows from the default branch.
+
+name: Release upstream build
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-upstream
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: tsoding/tatr
+  UPSTREAM_REF: main
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout upstream
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.UPSTREAM_REPO }}
+          ref: ${{ env.UPSTREAM_REF }}
+          persist-credentials: false
+
+      - name: Decide whether to release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+          # All vN tags in this repo, as "N commit-sha", highest N first.
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --paginate \
+            --jq '.[] | select(.ref | test("^refs/tags/v[0-9]+$")) | "\(.ref | ltrimstr("refs/tags/v")) \(.object.sha)"' \
+            | sort -rn)
+
+          if awk -v sha="$sha" '$2 == sha {found = 1} END {exit !found}' <<< "$tags"; then
+            echo "Upstream $sha is already released, nothing to do."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          last_n=$(printf '%s\n' "$tags" | awk 'NF {print $1; exit}')
+          last_sha=$(printf '%s\n' "$tags" | awk 'NF {print $2; exit}')
+          echo "release=true" >> "$GITHUB_OUTPUT"
+          echo "tag=v$(( ${last_n:-0} + 1 ))" >> "$GITHUB_OUTPUT"
+          echo "prev_sha=$last_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Build and test
+        if: steps.plan.outputs.release == 'true'
+        run: |
+          cc -o nob nob.c
+          ./nob -test
+          ./build/tatr version
+
+      - name: Package
+        if: steps.plan.outputs.release == 'true'
+        id: package
+        run: |
+          name="tatr-${{ steps.plan.outputs.tag }}-macos-arm64"
+          mkdir "$name"
+          cp build/tatr LICENSE README.md "$name/"
+          tar -czf "$name.tar.gz" "$name"
+          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Tag upstream commit
+        if: steps.plan.outputs.release == 'true'
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+          SHA: ${{ steps.plan.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$SHA:refs/tags/$TAG"
+
+      - name: Publish release
+        if: steps.plan.outputs.release == 'true'
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+          SHA: ${{ steps.plan.outputs.sha }}
+          SHORT: ${{ steps.plan.outputs.short }}
+          PREV_SHA: ${{ steps.plan.outputs.prev_sha }}
+          NAME: ${{ steps.package.outputs.name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Build of upstream [\`$SHORT\`](https://github.com/$UPSTREAM_REPO/commit/$SHA) for macOS arm64."
+            if [ -n "$PREV_SHA" ]; then
+              echo
+              echo "Upstream changes: https://github.com/$UPSTREAM_REPO/compare/$PREV_SHA...$SHA"
+            fi
+          } > notes.md
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "$TAG ($SHORT)" \
+            --notes-file notes.md \
+            "$NAME.tar.gz" "$NAME.tar.gz.sha256"
