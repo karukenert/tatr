@@ -114,7 +114,7 @@ jobs:
           curl -fsSLO $url/$NAME.tar.gz.sha256 &&
           shasum -a 256 -c $NAME.tar.gz.sha256 &&
           tar -xzf $NAME.tar.gz &&
-          sudo cp $NAME/tatr /usr/local/bin/ &&
+          sudo install -m 755 $NAME/tatr /usr/local/bin/tatr &&
           tatr version
           \`\`\`
           EOF
